@@ -1,0 +1,153 @@
+name: lamb-tramites-upeu
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: lamb_tramites_api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 8000
+      DB_PATH: /data/lamb_tramites.sqlite
+      DATABASE_ENGINE: ${DATABASE_ENGINE:-postgres}
+      DATABASE_URL: postgres://${POSTGRES_USER:-lamb_user}:${POSTGRES_PASSWORD:-lamb_pg_2026}@postgres:5432/${POSTGRES_DB:-lamb_tramites}
+      POSTGRES_ACADEMIC_ENABLED: ${POSTGRES_ACADEMIC_ENABLED:-1}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-lamb_tramites}
+      POSTGRES_USER: ${POSTGRES_USER:-lamb_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lamb_pg_2026}
+      AUTH_MODE: ${AUTH_MODE:-local}
+      AUTH_LOCAL_FALLBACK: ${AUTH_LOCAL_FALLBACK:-0}
+      OAUTH2_LOGIN_FLOW: ${OAUTH2_LOGIN_FLOW:-password}
+      OAUTH2_CLIENT_AUTH_STYLE: ${OAUTH2_CLIENT_AUTH_STYLE:-form}
+      OAUTH2_SCOPES: ${OAUTH2_SCOPES:-}
+      OAUTH2_PASSWORD_GRANT_TYPE: ${OAUTH2_PASSWORD_GRANT_TYPE:-password}
+      OAUTH2_ISSUER: ${OAUTH2_ISSUER:-https://oauth-dev.upeu.edu.pe}
+      OAUTH2_BASE_URL: ${OAUTH2_BASE_URL:-https://oauth-dev.upeu.edu.pe}
+      OAUTH2_AUTHORIZATION_URL: ${OAUTH2_AUTHORIZATION_URL:-}
+      OAUTH2_TOKEN_URL: ${OAUTH2_TOKEN_URL:-}
+      OAUTH2_USERINFO_URL: ${OAUTH2_USERINFO_URL:-}
+      OAUTH2_INTROSPECT_URL: ${OAUTH2_INTROSPECT_URL:-}
+      OAUTH2_CLIENT_ID: ${OAUTH2_CLIENT_ID:-}
+      OAUTH2_CLIENT_SECRET: ${OAUTH2_CLIENT_SECRET:-}
+      OAUTH2_REDIRECT_URI: ${OAUTH2_REDIRECT_URI:-}
+      ACADEMIC_API_BASE_URL: ${ACADEMIC_API_BASE_URL:-https://www.upeu.dev/lamb-academic/backs/resources}
+      ACADEMIC_API_STATIC_TOKEN: ${ACADEMIC_API_STATIC_TOKEN:-}
+      ACADEMIC_API_CONTRACT: ${ACADEMIC_API_CONTRACT:-lamb_tramites}
+      ACADEMIC_API_AUTH_SCHEME: ${ACADEMIC_API_AUTH_SCHEME:-raw}
+      ACADEMIC_API_STUDENT_ENDPOINT: ${ACADEMIC_API_STUDENT_ENDPOINT:-/api/lamb-tramites/student-academic-info}
+      ACADEMIC_API_WITHDRAWAL_ENDPOINT: ${ACADEMIC_API_WITHDRAWAL_ENDPOINT:-/api/lamb-tramites/withdraw-courses}
+      CUSTOM_AUTH_LOGIN_URL: ${CUSTOM_AUTH_LOGIN_URL:-}
+      CUSTOM_AUTH_ME_URL: ${CUSTOM_AUTH_ME_URL:-}
+      CUSTOM_AUTH_TOKEN: ${CUSTOM_AUTH_TOKEN:-}
+      FRONTEND_URL: ${PUBLIC_BASE_URL:-http://localhost:${APP_PORT:-48791}}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${APP_PORT:-48791},http://localhost:${APP_COMPAT_PORT:-39580}}
+      UPLOAD_DIR: /data/uploads
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-minio}
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: 'false'
+      MINIO_BUCKET: ${MINIO_BUCKET:-lamb-tramites}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-lambadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-lambadmin123}
+      SECRET_SYSTEM_KEY: ${SECRET_SYSTEM_KEY:-LAMB-2026-CONTROL}
+      JWT_SECRET: ${JWT_SECRET:-CAMBIA_ESTA_CLAVE_LARGA_EN_PRODUCCION}
+      JWT_EXPIRES_SECONDS: ${JWT_EXPIRES_SECONDS:-28800}
+      JWT_REFRESH_SECONDS: ${JWT_REFRESH_SECONDS:-604800}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@lamb.edu.pe}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${APP_PORT:-48791}}
+      RECOVERY_EXPOSE_TOKEN: ${RECOVERY_EXPOSE_TOKEN:-1}
+    volumes:
+      - lamb_tramites_data:/data
+      - lamb_tramites_uploads:/data/uploads
+    ports:
+      - "${API_PORT:-48792}:8000"
+      - "${API_COMPAT_PORT:-39581}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      - lamb_tramites_net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: lamb_tramites_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lamb_tramites}
+      POSTGRES_USER: ${POSTGRES_USER:-lamb_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lamb_pg_2026}
+    volumes:
+      - lamb_tramites_pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${POSTGRES_PORT:-45432}:5432"
+    networks:
+      - lamb_tramites_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lamb_user} -d ${POSTGRES_DB:-lamb_tramites}"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+
+  minio:
+    image: minio/minio:latest
+    container_name: lamb_tramites_minio
+    restart: unless-stopped
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-lambadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-lambadmin123}
+    volumes:
+      - lamb_tramites_minio:/data
+    ports:
+      - "${MINIO_API_PORT:-39582}:9000"
+      - "${MINIO_CONSOLE_PORT:-39583}:9001"
+    networks:
+      - lamb_tramites_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+    container_name: lamb_tramites_web
+    restart: unless-stopped
+    environment:
+      NGINX_PORT: 80
+    ports:
+      - "${APP_PORT:-48791}:80"
+      - "${APP_COMPAT_PORT:-39580}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - lamb_tramites_net
+
+volumes:
+  lamb_tramites_data:
+  lamb_tramites_uploads:
+  lamb_tramites_minio:
+  lamb_tramites_pgdata:
+
+networks:
+  lamb_tramites_net:
+    driver: bridge
